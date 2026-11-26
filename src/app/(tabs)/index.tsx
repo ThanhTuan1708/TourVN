@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   RefreshControl,
   SectionList,
@@ -11,91 +10,19 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import TourItem from './components/TourItem';
-import { formatDate, groupByCity } from './utils/tour';
-import type { Tour } from './utils/tour';
+import { router } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import TourItem from '../../components/TourItem';
+import { useTours } from '../../lib/TourProvider';
+import { notify } from '../../utils/notify';
+import { groupByCity, type Tour } from '../../utils/tour';
 
-const API_URL = 'https://6ac9d13f3115bcc95820035e.mockapi.io/tours';
 const STUDENT_NAME = 'NguyenThanhTuan';
 const STUDENT_ID = '23636711';
 
-function formatPrice(price: number) {
-  return `${new Intl.NumberFormat('vi-VN').format(price)} ₫`;
-}
-
-function isTour(value: unknown): value is Tour {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-
-  const tour = value as Record<string, unknown>;
-  return (
-    typeof tour.id === 'string' &&
-    typeof tour.name === 'string' &&
-    typeof tour.city === 'string' &&
-    typeof tour.days === 'number' &&
-    Number.isFinite(tour.days) &&
-    typeof tour.price === 'number' &&
-    Number.isFinite(tour.price) &&
-    typeof tour.seats === 'number' &&
-    Number.isFinite(tour.seats) &&
-    typeof tour.departure === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(tour.departure) &&
-    typeof tour.image === 'string' &&
-    typeof tour.isFavorite === 'boolean'
-  );
-}
-
-export default function App() {
-  return (
-    <SafeAreaProvider>
-      <TourScreen />
-    </SafeAreaProvider>
-  );
-}
-
-function TourScreen() {
-  const [tours, setTours] = useState<Tour[]>([]);
+export default function TourScreen() {
+  const { tours, loading, refreshing, loadError, refresh, toggleFavorite } = useTours();
   const [searchText, setSearchText] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const pendingFavoriteUpdates = useRef(new Set<string>());
-
-  const fetchTours = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setLoadError(null);
-
-    try {
-      const response = await fetch(`${API_URL}?page=1&limit=12`);
-      if (!response.ok) {
-        throw new Error(`Máy chủ trả về mã lỗi ${response.status}.`);
-      }
-
-      const data: unknown = await response.json();
-      if (!Array.isArray(data) || !data.every(isTour)) {
-        throw new Error('Dữ liệu tour từ máy chủ không hợp lệ.');
-      }
-      setTours(data);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Đã xảy ra lỗi không xác định.';
-      setLoadError(message);
-      Alert.alert('Không thể tải tour', message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void fetchTours();
-  }, [fetchTours]);
 
   const filteredTours = useMemo(() => {
     const query = searchText.trim().toLocaleLowerCase();
@@ -106,70 +33,32 @@ function TourScreen() {
   }, [searchText, tours]);
 
   const sections = useMemo(() => groupByCity(filteredTours), [filteredTours]);
-  const favoriteTours = useMemo(
-    () => tours.filter((tour) => tour.isFavorite),
-    [tours]
-  );
+  const favoriteTours = useMemo(() => tours.filter((tour) => tour.isFavorite), [tours]);
 
   const handlePressTour = useCallback((tour: Tour) => {
-    Alert.alert(
-      tour.name,
-      `Ngày khởi hành: ${formatDate(tour.departure)}\nSố ngày: ${tour.days} ngày\nGiá: ${formatPrice(tour.price)}`
-    );
+    router.push({ pathname: '/tour/[id]', params: { id: tour.id } });
   }, []);
 
   const handleToggleFavorite = useCallback(
     async (id: string, next: boolean) => {
-      if (pendingFavoriteUpdates.current.has(id)) {
-        return;
-      }
-
-      const previousTour = tours.find((tour) => tour.id === id);
-      if (!previousTour) {
-        return;
-      }
-
-      pendingFavoriteUpdates.current.add(id);
-      setTours((previousTours) =>
-        previousTours.map((tour) =>
-          tour.id === id ? { ...tour, isFavorite: next } : tour
-        )
-      );
-
-      try {
-        const response = await fetch(`${API_URL}/${encodeURIComponent(id)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isFavorite: next }),
-        });
-        if (!response.ok) {
-          throw new Error(`Máy chủ trả về mã lỗi ${response.status}.`);
-        }
-      } catch (error) {
-        setTours((previousTours) =>
-          previousTours.map((tour) =>
-            tour.id === id
-              ? { ...tour, isFavorite: previousTour.isFavorite }
-              : tour
-          )
-        );
-        const message =
-          error instanceof Error ? error.message : 'Đã xảy ra lỗi không xác định.';
-        Alert.alert('Không thể cập nhật yêu thích', message);
-      } finally {
-        pendingFavoriteUpdates.current.delete(id);
+      const error = await toggleFavorite(id, next);
+      if (error) {
+        notify('Không thể cập nhật yêu thích', error);
       }
     },
-    [tours]
+    [toggleFavorite]
   );
+
+  const handleRefresh = useCallback(async () => {
+    const error = await refresh();
+    if (error) {
+      notify('Không thể tải tour', error);
+    }
+  }, [refresh]);
 
   const renderTour = useCallback(
     ({ item }: { item: Tour }) => (
-      <TourItem
-        tour={item}
-        onPress={handlePressTour}
-        onToggleFavorite={handleToggleFavorite}
-      />
+      <TourItem tour={item} onPress={handlePressTour} onToggleFavorite={handleToggleFavorite} />
     ),
     [handlePressTour, handleToggleFavorite]
   );
@@ -188,9 +77,7 @@ function TourScreen() {
   const renderFavoritesHeader = useCallback(
     () => (
       <View style={styles.favoritesSection}>
-        <Text style={styles.favoritesTitle}>
-          Tour yêu thích ({favoriteTours.length})
-        </Text>
+        <Text style={styles.favoritesTitle}>Tour yêu thích ({favoriteTours.length})</Text>
         {favoriteTours.length === 0 ? (
           <Text style={styles.emptyFavorites}>Chưa có tour yêu thích</Text>
         ) : (
@@ -207,6 +94,7 @@ function TourScreen() {
               />
             )}
             ItemSeparatorComponent={() => <View style={styles.favoriteSeparator} />}
+            contentContainerStyle={styles.favoriteList}
             showsHorizontalScrollIndicator={false}
           />
         )}
@@ -216,7 +104,7 @@ function TourScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle="light-content" backgroundColor="#173b55" />
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Tour Việt</Text>
@@ -247,16 +135,14 @@ function TourScreen() {
           renderSectionHeader={renderSectionHeader}
           ListHeaderComponent={renderFavoritesHeader}
           ListEmptyComponent={
-            <Text style={styles.emptyList}>
-              {loadError ?? 'Không tìm thấy tour phù hợp'}
-            </Text>
+            <Text style={styles.emptyList}>{loadError ?? 'Không tìm thấy tour phù hợp'}</Text>
           }
           stickySectionHeadersEnabled
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => void fetchTours(true)}
+              onRefresh={() => void handleRefresh()}
               colors={['#1f6f78']}
               tintColor="#1f6f78"
             />
@@ -270,7 +156,7 @@ function TourScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#f4f7f7',
+    backgroundColor: '#173b55',
   },
   header: {
     paddingHorizontal: 18,
@@ -295,12 +181,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     backgroundColor: '#ffffff',
     color: '#172b3a',
-    fontSize: 15,
+    fontSize: 16,
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: '#f4f7f7',
   },
   loadingText: {
     marginTop: 10,
@@ -310,6 +197,7 @@ const styles = StyleSheet.create({
   listContent: {
     flexGrow: 1,
     paddingBottom: 24,
+    backgroundColor: '#f4f7f7',
   },
   favoritesSection: {
     paddingTop: 18,
@@ -326,6 +214,9 @@ const styles = StyleSheet.create({
   emptyFavorites: {
     marginHorizontal: 16,
     color: '#6b7d86',
+  },
+  favoriteList: {
+    paddingHorizontal: 16,
   },
   favoriteSeparator: {
     width: 12,

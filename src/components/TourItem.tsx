@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { formatDate, getSeatLabel } from '../utils/tour';
+import { formatDate, formatPrice, getSeatLabel } from '../utils/tour';
 
 export interface Tour {
   id: string;
@@ -25,10 +25,6 @@ export interface TourItemProps {
   compact?: boolean;
   onPress: (tour: Tour) => void;
   onToggleFavorite: (id: string, next: boolean) => void;
-}
-
-function formatPrice(price: number) {
-  return `${new Intl.NumberFormat('vi-VN').format(price)} ₫`;
 }
 
 function TourItem({

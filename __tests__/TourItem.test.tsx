@@ -1,8 +1,8 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, render } from '@testing-library/react-native';
-import TourItem from '../components/TourItem';
-import type { Tour } from '../utils/tour';
+import TourItem from '../src/components/TourItem';
+import type { Tour } from '../src/utils/tour';
 
 const tour: Tour = {
   id: 'tour-1',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { formatDate, getSeatLabel, groupByCity } from '../utils/tour';
-import type { Tour } from '../utils/tour';
+import { formatDate, getSeatLabel, groupByCity } from '../src/utils/tour';
+import type { Tour } from '../src/utils/tour';
 
 const tours: Tour[] = [
   {
